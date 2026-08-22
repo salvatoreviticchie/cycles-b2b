@@ -1,0 +1,17 @@
+{
+  "name": "monorepo",
+  "private": true,
+  "packageManager": "pnpm@10.34.5",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "dev": "turbo run dev",
+    "dev:local": "pnpm --filter web dev:local"
+  },
+  "devDependencies": {
+    "turbo": "^2.10.7",
+    "typescript": "catalog:"
+  }
+}

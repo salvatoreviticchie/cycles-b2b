@@ -1,0 +1,351 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id    String @id @default(cuid())
+  email String @unique
+}
+
+model Note {
+  id        String   @id @default(cuid())
+  title     String
+  body      String
+  createdAt DateTime @default(now())
+}
+
+enum AccountType {
+  BOUTIQUE
+  AUTHORIZED_RETAILER
+  DISTRIBUTOR
+  ONLINE
+}
+
+enum AccountStatus {
+  ACTIVE
+  PROSPECT
+  INACTIVE
+}
+
+enum AccountOwnership {
+  INTERNAL
+  EXTERNAL
+}
+
+model Account {
+  id        String           @id @default(cuid())
+  name      String
+  type      AccountType
+  ownership AccountOwnership @default(EXTERNAL)
+  country   String
+  city      String?
+  status    AccountStatus    @default(ACTIVE)
+  createdAt DateTime         @default(now())
+  contacts           Contact[]
+  contracts          Contract[]
+  orders             Order[]
+  replenishmentRules ReplenishmentRule[]
+  assortments        AccountAssortment[]
+  retailSales        RetailSale[]
+  storeVisits        StoreVisit[]
+}
+
+model StoreVisit {
+  id                 String   @id @default(cuid())
+  accountId          String
+  account            Account  @relation(fields: [accountId], references: [id])
+  visitedAt          DateTime @default(now())
+  planogramCompliant Boolean
+  displaysStocked    Boolean
+  notes              String?
+  createdAt          DateTime @default(now())
+}
+
+model Contact {
+  id        String     @id @default(cuid())
+  accountId String
+  account   Account    @relation(fields: [accountId], references: [id])
+  name      String
+  email     String?
+  role      String?
+  createdAt DateTime   @default(now())
+  customers Customer[]
+}
+
+/// An end consumer known through in-store clienteling — never an Account (a
+/// business we have a commercial relationship with) and never a Contact (staff
+/// at an Account). Global across boutiques, not siloed to one; primaryContact
+/// is the associate who "owns" the clienteling relationship, if any.
+model Customer {
+  id               String       @id @default(cuid())
+  name             String
+  email            String?
+  phone            String?
+  notes            String?
+  primaryContactId String?
+  primaryContact   Contact?     @relation(fields: [primaryContactId], references: [id])
+  createdAt        DateTime     @default(now())
+  retailSales      RetailSale[]
+}
+
+/// A real, in-store sale of one serialized bike to a Customer, by a boutique
+/// (Account). Distinct from Order (brand -> account, sell-in) because the
+/// direction is reversed here: the Account is the seller, not the buyer.
+/// Creating one is what actually flips BikeAsset.status to SOLD_OUT for the
+/// in-store channel — see docs/adr/0001's amendment.
+model RetailSale {
+  id             String     @id @default(cuid())
+  accountId      String
+  account        Account    @relation(fields: [accountId], references: [id])
+  customerId     String
+  customer       Customer   @relation(fields: [customerId], references: [id])
+  bikeAssetId   String     @unique
+  bikeAsset     BikeAsset @relation(fields: [bikeAssetId], references: [id])
+  unitPriceCents Int
+  createdAt      DateTime   @default(now())
+  payments       Payment[]
+}
+
+enum PaymentMethod {
+  CARD
+  CASH
+  WIRE_TRANSFER
+}
+
+/// One tender line against a RetailSale. Split tender is allowed (a sale can
+/// have several Payment rows, e.g. deposit by wire + balance by card) — the
+/// sum of a sale's payments must equal its unitPriceCents, enforced at write
+/// time in createRetailSale, not by a DB constraint.
+model Payment {
+  id           String        @id @default(cuid())
+  retailSaleId String
+  retailSale   RetailSale    @relation(fields: [retailSaleId], references: [id])
+  method       PaymentMethod
+  amountCents  Int
+  createdAt    DateTime      @default(now())
+}
+
+model Frame {
+  id        String   @id @default(cuid())
+  productId String   @unique
+  product   Product  @relation(fields: [productId], references: [id])
+  reference String
+  name      String
+  imageUrl  String?
+  createdAt DateTime @default(now())
+  bikes   Bike[]
+}
+
+model Wheelset {
+  id                    String   @id @default(cuid())
+  productId             String   @unique
+  product               Product  @relation(fields: [productId], references: [id])
+  reference             String
+  name                  String
+  size                  String?
+  imageUrl              String?
+  createdAt             DateTime @default(now())
+  bikes               Bike[]  @relation("BikeWheelset")
+  compatibleWithBikes Bike[]  @relation("CompatibleWheelsets")
+}
+
+model Groupset {
+  id                    String   @id @default(cuid())
+  productId             String   @unique
+  product               Product  @relation(fields: [productId], references: [id])
+  reference             String
+  name                  String
+  size                  String?
+  imageUrl              String?
+  createdAt             DateTime @default(now())
+  bikes               Bike[]  @relation("BikeGroupset")
+  compatibleWithBikes Bike[]  @relation("CompatibleGroupsets")
+}
+
+model Bike {
+  id                  String       @id @default(cuid())
+  productId           String       @unique
+  product             Product      @relation(fields: [productId], references: [id])
+  sku                 String       @unique
+  frameId              String
+  frame                Frame    @relation(fields: [frameId], references: [id])
+  wheelsetId          String
+  wheelset            Wheelset     @relation("BikeWheelset", fields: [wheelsetId], references: [id])
+  groupsetId            String
+  groupset              Groupset       @relation("BikeGroupset", fields: [groupsetId], references: [id])
+  compatibleWheelsets Wheelset[]   @relation("CompatibleWheelsets")
+  compatibleGroupsets   Groupset[]     @relation("CompatibleGroupsets")
+  assets              BikeAsset[]
+  imageUrl            String?
+  createdAt           DateTime     @default(now())
+}
+
+enum AssetStatus {
+  AVAILABLE
+  RESERVED
+  SOLD
+  SOLD_OUT
+}
+
+model BikeAsset {
+  id                  String      @id @default(cuid())
+  bikeId             String
+  bike               Bike       @relation(fields: [bikeId], references: [id])
+  serialNumber        String      @unique
+  status              AssetStatus @default(AVAILABLE)
+  warrantyActivatedAt DateTime?
+  warrantyOwnerName   String?
+  shipmentId          String?
+  shipment            Shipment?   @relation(fields: [shipmentId], references: [id])
+  createdAt           DateTime    @default(now())
+  retailSale          RetailSale?
+}
+
+enum ProductKind {
+  BIKE
+  WHEELSET
+  GROUPSET
+  FRAME
+}
+
+model Product {
+  id        String      @id @default(cuid())
+  kind      ProductKind
+  sellable  Boolean     @default(true)
+  createdAt DateTime    @default(now())
+
+  bike     Bike?
+  wheelset  Wheelset?
+  groupset    Groupset?
+  frame Frame?
+
+  priceBookEntries   PriceBookEntry[]
+  orderLines         OrderLine[]
+  assortments        Assortment[]        @relation("AssortmentProducts")
+  replenishmentRules ReplenishmentRule[]
+  promotions         Promotion[]
+}
+
+model Promotion {
+  id          String   @id @default(cuid())
+  productId   String
+  product     Product  @relation(fields: [productId], references: [id])
+  discountPct Int
+  startDate   DateTime
+  endDate     DateTime
+  createdAt   DateTime @default(now())
+}
+
+model Assortment {
+  id        String              @id @default(cuid())
+  name      String
+  createdAt DateTime            @default(now())
+  products  Product[]           @relation("AssortmentProducts")
+  accounts  AccountAssortment[]
+}
+
+enum AccountAssortmentStatus {
+  ACTIVE
+  INACTIVE
+}
+
+model AccountAssortment {
+  id           String                  @id @default(cuid())
+  accountId    String
+  account      Account                 @relation(fields: [accountId], references: [id])
+  assortmentId String
+  assortment   Assortment              @relation(fields: [assortmentId], references: [id])
+  status       AccountAssortmentStatus @default(ACTIVE)
+  createdAt    DateTime                @default(now())
+
+  @@unique([accountId, assortmentId])
+}
+
+model ReplenishmentRule {
+  id            String   @id @default(cuid())
+  accountId     String
+  account       Account  @relation(fields: [accountId], references: [id])
+  productId     String
+  product       Product  @relation(fields: [productId], references: [id])
+  parLevelUnits Int
+  createdAt     DateTime @default(now())
+
+  @@unique([accountId, productId])
+}
+
+model PriceBook {
+  id         String           @id @default(cuid())
+  name       String
+  isStandard Boolean          @default(false)
+  createdAt  DateTime         @default(now())
+  entries    PriceBookEntry[]
+  contracts  Contract[]
+}
+
+model PriceBookEntry {
+  id             String    @id @default(cuid())
+  priceBookId    String
+  priceBook      PriceBook @relation(fields: [priceBookId], references: [id])
+  productId      String
+  product        Product   @relation(fields: [productId], references: [id])
+  unitPriceCents Int
+  createdAt      DateTime  @default(now())
+
+  @@unique([priceBookId, productId])
+}
+
+model Contract {
+  id                 String    @id @default(cuid())
+  accountId          String
+  account            Account   @relation(fields: [accountId], references: [id])
+  priceBookId        String
+  priceBook          PriceBook @relation(fields: [priceBookId], references: [id])
+  startDate          DateTime
+  endDate            DateTime?
+  minimumVolumeUnits Int?
+  createdAt          DateTime  @default(now())
+}
+
+model Order {
+  id        String      @id @default(cuid())
+  accountId String
+  account   Account     @relation(fields: [accountId], references: [id])
+  orderDate DateTime    @default(now())
+  createdAt DateTime    @default(now())
+  lines     OrderLine[]
+  shipments Shipment[]
+}
+
+model OrderLine {
+  id        String     @id @default(cuid())
+  orderId   String
+  order     Order      @relation(fields: [orderId], references: [id])
+  productId String
+  product   Product    @relation(fields: [productId], references: [id])
+  quantity  Int
+  createdAt DateTime   @default(now())
+  shipments Shipment[]
+}
+
+enum ShipmentStatus {
+  ALLOCATED
+  SHIPPED
+  INVOICED
+}
+
+model Shipment {
+  id          String         @id @default(cuid())
+  orderId     String
+  order       Order          @relation(fields: [orderId], references: [id])
+  orderLineId String
+  orderLine   OrderLine      @relation(fields: [orderLineId], references: [id])
+  quantity    Int
+  status      ShipmentStatus @default(ALLOCATED)
+  createdAt   DateTime       @default(now())
+  assets      BikeAsset[]
+}

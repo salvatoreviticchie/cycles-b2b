@@ -1,0 +1,12 @@
+node_modules/
+.next/
+dist/
+.turbo/
+*.log
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+docs/**/*.md
+CLAUDE.md
+CONTEXT.md
