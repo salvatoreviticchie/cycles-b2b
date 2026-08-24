@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "dev:local": "DATABASE_URL=postgresql://user@127.0.0.1:5432/appdb next dev -p 3001",
+    "dev:local": "DATABASE_URL=postgresql://user@127.0.0.1:5432/cyclesappdb next dev -p 3001",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
